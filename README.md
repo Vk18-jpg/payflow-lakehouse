@@ -48,6 +48,32 @@ Amounts are integer paise. Event times are UTC. For this sample, expect 77 faile
 A single writer stages each day and publishes by directory rename. A failed fetch leaves the day unpublished. Retry the same command to restart that day. A completed day is skipped after configuration and checksum verification. If verification fails, inspect the batch before replacing anything. Use a fresh date for a different `--count`. The manifest detects accidental changes and is stored alongside the files. Customer and merchant files are generated directly in staging. External file ingestion and page-level resume are future work.
 
 
+## Week 2 | Olist Bronze
+
+From the repository root with Python 3.11 and Java 17, set up once in PowerShell. Use a fresh environment on a new machine.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install ".[bronze]"
+New-Item -ItemType Directory -Force data/spark-jars
+foreach ($artifact in 'delta-spark_2.12','delta-storage') {
+    $jar = "$artifact-3.3.2.jar"
+    curl.exe -fsSL "https://repo.maven.apache.org/maven2/io/delta/$artifact/3.3.2/$jar" -o "data/spark-jars/$jar"
+}
+```
+
+After landing exactly one Olist snapshot, run the following from the root.
+
+```powershell
+.\.venv\Scripts\python -m src.payflow.bronze
+.\.venv\Scripts\python -m unittest -v
+```
+
+Spark uses two local threads, a 1 GB driver heap and UTC. CSV values stay strings through Bronze. Empty fields follow Spark CSV null handling. Multiline review text and duplicates remain intact. Raw files retain the original bytes. Each row adds _source_file, _source_system, _batch_id, _ingested_at (the raw manifest time) and _record_hash (SHA-256 of Spark JSON over ordered source fields).
+
+For local Windows writes, the driver streams 10,000-row Arrow batches to delta-rs. This path is for the laptop and limits throughput. Each table in data/bronze/olist has its own transaction log. A replay checks source hashes and verifies existing table counts, source filename and batch ID without creating another version. This does not compare every stored value. A different snapshot requires separate handling. Use a single writer. A run interrupted between tables can resume by rerunning the command. Inspect incomplete tables before recovery.
+
+
 ## Architecture and 12-week delivery plan
 
 On the 8 GB laptop run one heavy workload at a time. Start with local files and small Spark samples. Use Docker profiles for PostgreSQL and Airflow when needed. Delta is the analytical system of record. PostgreSQL 16+ holds operational metadata, pipeline runs and selected serving projections. Keep all source data under ignored data/ and credentials in .env. Use src/payflow for pipeline logic and notebooks for exploration. Add modules as features arrive.
@@ -67,4 +93,9 @@ On the 8 GB laptop run one heavy workload at a time. Start with local files and 
 | 11 | GitHub Actions tests and lint. Benchmark selected NYC TLC monthly Parquet data separately. Record plans, shuffles, partition choices and timings. Compare a small Databricks Free Edition workload and optional AWS S3 sample within verified free limits. |
 | 12 | Read-only AI incident investigator. Evaluate against seeded failures using redacted logs. Require evidence, uncertainty and manual recovery decisions. Publish incident walkthrough and benchmark report. |
 
-Cloud access is optional. Keep the local demonstration independently reproducible. No Spark, Delta, CDC, orchestration or serving workloads have been implemented yet.
+Cloud access is optional. Keep the local demonstration independently reproducible. No CDC, orchestration or serving workloads have been implemented yet.
+
+
+### Inspect the original Delta versions
+
+Run `.\.venv\Scripts\python -m src.payflow.inspect_bronze` to read version 0 of every Bronze table and summarize orders by status with Spark SQL. On this Windows machine the native Spark Delta reader fails because the Hadoop NativeIO Windows library is missing. The inspection command uses delta-rs to resolve the active files at a specific version and Spark to read those exact Parquet files. Only use this helper for the simple unpartitioned protocol-1 tables generated here. Never glob all Parquet files across Delta versions.
