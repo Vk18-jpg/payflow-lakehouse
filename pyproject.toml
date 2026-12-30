@@ -1,5 +1,8 @@
 [project]
 name = "payflow-lakehouse"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
 dependencies = []
+
+[project.optional-dependencies]
+bronze = ["pyspark==3.5.6", "delta-spark==3.3.2", "deltalake==1.7.0", "pyarrow==20.0.0"]
